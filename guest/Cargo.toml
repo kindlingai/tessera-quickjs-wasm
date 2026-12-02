@@ -1,0 +1,22 @@
+[package]
+name = "tessera-quickjs-wasm-guest"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "QuickJS wasm32-unknown-unknown guest builder for tessera-quickjs-wasm"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rquickjs = { git = "https://github.com/DelSkayn/rquickjs", rev = "3c02ca7bfb2b90f6102b4544977234e4abc6cb6b" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+[workspace]

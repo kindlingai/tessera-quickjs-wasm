@@ -1,0 +1,55 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install clang-18 for wasm32-unknown-unknown
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 lld-18
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            guest -> guest/target
+            verify -> verify/target
+      - name: Check formatting and lints
+        run: |
+          set -euo pipefail
+          cargo fmt --manifest-path guest/Cargo.toml --check
+          cargo fmt --manifest-path verify/Cargo.toml --check
+          CC_wasm32_unknown_unknown=clang-18 cargo clippy \
+            --manifest-path guest/Cargo.toml \
+            --target wasm32-unknown-unknown \
+            --locked -- -D warnings
+      - name: Build QuickJS wasm blob
+        env:
+          CC_wasm32_unknown_unknown: clang-18
+        run: scripts/build.sh --stamp-version
+      - name: Run wasmi verification tests
+        run: |
+          set -euo pipefail
+          cd verify
+          cargo test --locked
+      - name: Verify data-only crate package
+        run: |
+          set -euo pipefail
+          cargo package --list --allow-dirty
+          cargo publish --dry-run --allow-dirty

@@ -1,0 +1,10 @@
+/Cargo.lock
+/target/
+/guest/target/
+/verify/target/
+/dist/
+/blob/quickjs.wasm
+/blob/quickjs.wasm.gz
+/PROVENANCE.json
+/src/meta.rs
+/.upstream-cache/

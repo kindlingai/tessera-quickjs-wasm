@@ -1,0 +1,7 @@
+# Pinned upstream revisions built into the QuickJS wasm guest blob.
+# scripts/build.sh verifies guest/Cargo.toml and the quickjs submodule match these SHAs.
+abi = 1
+rquickjs_repo = "https://github.com/DelSkayn/rquickjs"
+rquickjs_rev = "3c02ca7bfb2b90f6102b4544977234e4abc6cb6b"
+quickjs_repo = "https://github.com/quickjs-ng/quickjs"
+quickjs_rev = "8e7b152cc9749166d3b454ac12eb5e6adb013cf1"

@@ -1,0 +1,22 @@
+[package]
+name = "tessera-quickjs-wasm"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Prebuilt gzip-compressed QuickJS WebAssembly guest module for Tessera"
+repository = "https://github.com/kindlingai/tessera-quickjs-wasm"
+readme = "README.md"
+keywords = ["quickjs", "wasm", "javascript", "tessera"]
+categories = ["wasm", "data-structures"]
+include = [
+    "/Cargo.toml",
+    "/LICENSE",
+    "/README.md",
+    "/UPSTREAM.toml",
+    "/PROVENANCE.json",
+    "/src/lib.rs",
+    "/src/meta.rs",
+    "/blob/quickjs.wasm.gz",
+]
+
+[dependencies]
