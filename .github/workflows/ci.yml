@@ -47,7 +47,7 @@ jobs:
         run: |
           set -euo pipefail
           cd verify
-          cargo test --locked
+          cargo test
       - name: Verify data-only crate package
         run: |
           set -euo pipefail

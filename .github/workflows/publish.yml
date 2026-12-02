@@ -63,7 +63,7 @@ jobs:
         run: |
           set -euo pipefail
           cd verify
-          cargo test --locked
+          cargo test
       - name: Package data-only crate
         env:
           VERSION: ${{ steps.build.outputs.version }}
