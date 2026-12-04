@@ -309,4 +309,62 @@ export function step(s: Input): Out {
         let err = read_out(&mut store, &inst, &mem);
         assert!(err.contains("enum"), "err={err}");
     }
+
+    #[test]
+    fn guest_compiles_tsx() {
+        let wasm = gunzip_wasm();
+        let (mut store, inst, mem) = start_vm(&wasm, 64 << 20, 1 << 30);
+
+        let src = r#"
+interface Props { name: string; ok: boolean; }
+function Banner({ name, ok }: Props) {
+  return (
+    <col gap={1}>
+      <>
+        <text>Hello <span s="muted">{name}</span></text>
+        {ok && <badge>ready</badge>}
+      </>
+    </col>
+  );
+}
+export function view(props: Props) {
+  return <Banner name={props.name} ok={props.ok} />;
+}
+"#;
+        let (np, nl) = alloc_bytes(&mut store, &inst, &mem, b"view.tsx");
+        let (sp, sl) = alloc_bytes(&mut store, &inst, &mem, src.as_bytes());
+        let load = inst
+            .get_typed_func::<(u32, u32, u32, u32, u32), u32>(&store, "load")
+            .unwrap();
+        let status = load.call(&mut store, (np, nl, sp, sl, 32 << 20)).unwrap();
+        assert_eq!(
+            status,
+            0,
+            "load failed: {}",
+            read_out(&mut store, &inst, &mem)
+        );
+
+        let call = inst
+            .get_typed_func::<(u32, u32, u32, u32, u32, u32), u32>(&store, "call")
+            .unwrap();
+        let (fn_p, fn_l) = alloc_bytes(&mut store, &inst, &mem, b"view");
+        let (ctx_p, ctx_l) =
+            alloc_bytes(&mut store, &inst, &mem, br#"{"name":"tessera","ok":true}"#);
+        let status = call
+            .call(&mut store, (fn_p, fn_l, ctx_p, ctx_l, 0, 0))
+            .unwrap();
+        assert_eq!(status, 0, "out={}", read_out(&mut store, &inst, &mem));
+        let out: Value = serde_json::from_str(&read_out(&mut store, &inst, &mem)).unwrap();
+        assert_eq!(
+            out,
+            json!({
+                "k": "col",
+                "p": { "gap": 1 },
+                "c": [
+                    { "k": "text", "p": { "spans": [{ "t": "Hello " }, { "t": "tessera", "s": "muted" }] } },
+                    { "k": "badge", "p": { "text": "ready" } }
+                ]
+            })
+        );
+    }
 }

@@ -12,6 +12,12 @@ crate-type = ["cdylib"]
 [dependencies]
 rquickjs = { git = "https://github.com/DelSkayn/rquickjs", rev = "3c02ca7bfb2b90f6102b4544977234e4abc6cb6b" }
 swc_common = "28"
+swc_ecma_ast = { version = "31", default-features = false }
+swc_ecma_codegen = { version = "34", default-features = false }
+swc_ecma_parser = { version = "48", default-features = false, features = ["typescript"] }
+swc_ecma_transforms_base = { version = "52", default-features = false }
+swc_ecma_transforms_react = { version = "58", default-features = false }
+swc_ecma_transforms_typescript = { version = "58", default-features = false }
 swc_ts_fast_strip = "61"
 
 [profile.release]
