@@ -317,14 +317,21 @@ export function step(s: Input): Out {
 
         let src = r#"
 interface Props { name: string; ok: boolean; }
+function Fragment(props: { children?: unknown[] }) {
+  return { tag: "fragment", children: props.children ?? [] };
+}
+function h(tag: unknown, props: Record<string, unknown> | null, ...children: unknown[]): unknown {
+  if (typeof tag === "function") return tag({ ...(props ?? {}), children });
+  return { tag, props: props ?? {}, children: children.filter((c) => c !== false && c != null) };
+}
 function Banner({ name, ok }: Props) {
   return (
-    <col gap={1}>
+    <box gap={1}>
       <>
-        <text>Hello <span s="muted">{name}</span></text>
+        <label>{name}</label>
         {ok && <badge>ready</badge>}
       </>
-    </col>
+    </box>
   );
 }
 export function view(props: Props) {
@@ -358,11 +365,16 @@ export function view(props: Props) {
         assert_eq!(
             out,
             json!({
-                "k": "col",
-                "p": { "gap": 1 },
-                "c": [
-                    { "k": "text", "p": { "spans": [{ "t": "Hello " }, { "t": "tessera", "s": "muted" }] } },
-                    { "k": "badge", "p": { "text": "ready" } }
+                "tag": "box",
+                "props": { "gap": 1 },
+                "children": [
+                    {
+                        "tag": "fragment",
+                        "children": [
+                            { "tag": "label", "props": {}, "children": ["tessera"] },
+                            { "tag": "badge", "props": {}, "children": ["ready"] }
+                        ]
+                    }
                 ]
             })
         );

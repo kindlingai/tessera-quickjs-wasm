@@ -285,61 +285,6 @@ fn compile_jsx(name: &str, source: &str, ts: bool) -> Result<String, String> {
     })
 }
 
-const JSX_PRELUDE: &str = r##"
-(function () {
-  const PLAIN = new Set(["md","code","ansi","math","editor","input","doc","badge","button","toast"]);
-  const TEXT = new Set(["text","shimmer"]);
-  function flat(items, out) {
-    for (const item of items) {
-      if (item == null || item === false || item === true) continue;
-      if (Array.isArray(item)) flat(item, out);
-      else if (typeof item === "object" && item.k === "#fragment") flat(item.parts || [], out);
-      else out.push(item);
-    }
-  }
-  globalThis.Fragment = function Fragment(props) {
-    const parts = [];
-    if (props && "children" in props) flat([props.children], parts);
-    return { k: "#fragment", parts };
-  };
-  globalThis.h = function h(type, props, ...raw) {
-    const kids = [];
-    flat(raw, kids);
-    if (typeof type === "function") {
-      const p = Object.assign({}, props || {});
-      if (kids.length === 1) p.children = kids[0];
-      else if (kids.length > 1) p.children = kids;
-      const built = type(p);
-      return built == null ? { k: "#fragment", parts: [] } : built;
-    }
-    if (type === "span") {
-      let t = "";
-      for (const part of kids) t += String(part);
-      const span = { t };
-      if (props) {
-        if (props.s !== undefined) span.s = props.s;
-        if (props.fx !== undefined) span.fx = props.fx;
-        if (props.href !== undefined) span.href = props.href;
-        if (props.cite !== undefined) span.cite = props.cite;
-      }
-      return span;
-    }
-    const p = props ? Object.assign({}, props) : {};
-    delete p.children;
-    const node = { k: type };
-    if (TEXT.has(type) && kids.length > 0 && p.spans === undefined) {
-      p.spans = kids.map((k) => (typeof k === "object" && k !== null && "t" in k ? k : { t: String(k) }));
-    } else if (PLAIN.has(type) && kids.length > 0 && p.text === undefined) {
-      p.text = kids.map(String).join("");
-    } else if (kids.length > 0) {
-      node.c = kids.map((k) => (typeof k === "object" && k !== null && "k" in k ? k : { k: "text", p: { spans: [{ t: String(k) }] } }));
-    }
-    if (Object.keys(p).length > 0) node.p = p;
-    return node;
-  };
-})();
-"##;
-
 fn open(name: &str, source: &str, limit: u32) -> Result<State, String> {
     let transformed;
     let source = match lang_of(name) {
@@ -374,7 +319,6 @@ fn open(name: &str, source: &str, limit: u32) -> Result<State, String> {
             ctx.globals().set("log", log)?;
             let host = Function::new(ctx.clone(), host)?;
             ctx.globals().set("host", host)?;
-            ctx.eval::<(), _>(JSX_PRELUDE)?;
             let (module, done) = Module::declare(ctx.clone(), name, source)?.eval()?;
             done.finish::<()>()?;
             Ok(Persistent::save(&ctx, module.namespace()?))
