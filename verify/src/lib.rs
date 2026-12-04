@@ -176,6 +176,10 @@ mod tests {
             prov["quickjs_rev"].as_str(),
             Some(tessera_quickjs_wasm::QUICKJS_REV)
         );
+        assert_eq!(
+            prov["swc_ts_fast_strip_version"].as_str(),
+            Some(tessera_quickjs_wasm::SWC_TS_FAST_STRIP_VERSION)
+        );
         assert_eq!(tessera_quickjs_wasm::ABI_VERSION, 1);
     }
 
@@ -245,5 +249,64 @@ export function spin() { for (;;) {} }
         let (spin_p, spin_l) = alloc_bytes(&mut store, &inst, &mem, b"spin");
         let trapped = call.call(&mut store, (spin_p, spin_l, ctx_p, ctx_l, 0, 0));
         assert!(trapped.is_err(), "spin must trap on fuel");
+    }
+
+    #[test]
+    fn guest_strips_typescript() {
+        let wasm = gunzip_wasm();
+        let (mut store, inst, mem) = start_vm(&wasm, 64 << 20, 1 << 30);
+
+        let src = "interface Input { at: number; }
+type Out = { n: number };
+let n: number = 0;
+export function step(s: Input): Out {
+  n += 1 as number;
+  if (s.at > 1) throw new Error('boom');
+  return { n } satisfies Out;
+}";
+        let (np, nl) = alloc_bytes(&mut store, &inst, &mem, b"driver.ts");
+        let (sp, sl) = alloc_bytes(&mut store, &inst, &mem, src.as_bytes());
+        let load = inst
+            .get_typed_func::<(u32, u32, u32, u32, u32), u32>(&store, "load")
+            .unwrap();
+        let status = load.call(&mut store, (np, nl, sp, sl, 32 << 20)).unwrap();
+        assert_eq!(
+            status,
+            0,
+            "load failed: {}",
+            read_out(&mut store, &inst, &mem)
+        );
+
+        let call = inst
+            .get_typed_func::<(u32, u32, u32, u32, u32, u32), u32>(&store, "call")
+            .unwrap();
+        let (fn_p, fn_l) = alloc_bytes(&mut store, &inst, &mem, b"step");
+        let (ctx_p, ctx_l) = alloc_bytes(&mut store, &inst, &mem, br#"{"at":1}"#);
+        let status = call
+            .call(&mut store, (fn_p, fn_l, ctx_p, ctx_l, 0, 0))
+            .unwrap();
+        assert_eq!(status, 0, "out={}", read_out(&mut store, &inst, &mem));
+        let out: Value = serde_json::from_str(&read_out(&mut store, &inst, &mem)).unwrap();
+        assert_eq!(out, json!({ "n": 1 }));
+
+        let (ctx2_p, ctx2_l) = alloc_bytes(&mut store, &inst, &mem, br#"{"at":2}"#);
+        let status = call
+            .call(&mut store, (fn_p, fn_l, ctx2_p, ctx2_l, 0, 0))
+            .unwrap();
+        assert_eq!(status, 1);
+        let err = read_out(&mut store, &inst, &mem);
+        assert!(
+            err.contains("boom") && err.contains("driver.ts:6"),
+            "err={err}"
+        );
+
+        let (bp, bl) = alloc_bytes(&mut store, &inst, &mem, b"bad.ts");
+        let (bs_p, bs_l) = alloc_bytes(&mut store, &inst, &mem, b"export enum E { A = 1 }");
+        let status = load
+            .call(&mut store, (bp, bl, bs_p, bs_l, 32 << 20))
+            .unwrap();
+        assert_eq!(status, 1);
+        let err = read_out(&mut store, &inst, &mem);
+        assert!(err.contains("enum"), "err={err}");
     }
 }

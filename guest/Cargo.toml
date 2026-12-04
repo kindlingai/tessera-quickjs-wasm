@@ -11,9 +11,11 @@ crate-type = ["cdylib"]
 
 [dependencies]
 rquickjs = { git = "https://github.com/DelSkayn/rquickjs", rev = "3c02ca7bfb2b90f6102b4544977234e4abc6cb6b" }
+swc_common = "28"
+swc_ts_fast_strip = "61"
 
 [profile.release]
-opt-level = 3
+opt-level = "z"
 lto = true
 codegen-units = 1
 panic = "abort"

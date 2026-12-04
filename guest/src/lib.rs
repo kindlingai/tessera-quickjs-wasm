@@ -20,7 +20,14 @@ use rquickjs::{
     Persistent, Runtime, TypedArray, Value,
 };
 use std::cell::RefCell;
+use std::io::{self, Write};
+use std::path::Path;
 use std::slice;
+use std::sync::{Arc, Mutex};
+use swc_common::errors::{EmitterWriter, Handler};
+use swc_common::sync::Lrc;
+use swc_common::{GLOBALS, Globals, SourceMap};
+use swc_ts_fast_strip::{Mode, Options, operate};
 
 #[link(wasm_import_module = "env")]
 unsafe extern "C" {
@@ -112,7 +119,62 @@ pub extern "C" fn out_len() -> u32 {
     OUT.with(|o| o.borrow().len() as u32)
 }
 
+#[derive(Clone, Default)]
+struct Capture(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Capture {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn is_typescript(name: &str) -> bool {
+    let ext = Path::new(name).extension().and_then(|e| e.to_str());
+    ext.is_some_and(|e| e.eq_ignore_ascii_case("ts") || e.eq_ignore_ascii_case("mts"))
+}
+
+fn strip_ts(name: &str, source: &str) -> Result<String, String> {
+    let cm: Lrc<SourceMap> = Default::default();
+    let buf = Capture::default();
+    let emitter = EmitterWriter::new(Box::new(buf.clone()), Some(cm.clone()), false, false);
+    let handler = Handler::with_emitter(true, false, Box::new(emitter));
+    let options = Options {
+        module: Some(true),
+        filename: Some(name.into()),
+        mode: Mode::StripOnly,
+        ..Default::default()
+    };
+    let out = GLOBALS.set(&Globals::new(), || {
+        operate(&cm, &handler, source.into(), options)
+    });
+    match out {
+        Ok(out) => Ok(out.code),
+        Err(err) => {
+            let detail = String::from_utf8_lossy(&buf.0.lock().unwrap())
+                .trim()
+                .to_string();
+            Err(if detail.is_empty() {
+                err.to_string()
+            } else {
+                detail
+            })
+        }
+    }
+}
+
 fn open(name: &str, source: &str, limit: u32) -> Result<State, String> {
+    let stripped;
+    let source = if is_typescript(name) {
+        stripped = strip_ts(name, source)?;
+        stripped.as_str()
+    } else {
+        source
+    };
     let runtime = Runtime::new().map_err(|e| e.to_string())?;
     runtime.set_memory_limit(limit as usize);
     // The frame address reads 0 in wasm, so QuickJS's own check misfires.

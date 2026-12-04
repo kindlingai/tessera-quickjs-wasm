@@ -156,6 +156,15 @@ WASM_LEN=$(wc -c < "$ROOT/blob/quickjs.wasm" | tr -d '[:space:]')
 WASM_GZ_LEN=$(wc -c < "$ROOT/blob/quickjs.wasm.gz" | tr -d '[:space:]')
 WASM_SHA256=$(sha256_file "$ROOT/blob/quickjs.wasm")
 WASM_GZ_SHA256=$(sha256_file "$ROOT/blob/quickjs.wasm.gz")
+SWC_TS_FAST_STRIP_VERSION=$(python3 -c '
+import pathlib, sys, tomllib
+lock = tomllib.loads(pathlib.Path(sys.argv[1]).read_text())
+for pkg in lock.get("package", []):
+    if pkg.get("name") == "swc_ts_fast_strip":
+        print(pkg["version"])
+        sys.exit(0)
+sys.exit("swc_ts_fast_strip not found in guest/Cargo.lock")
+' "$ROOT/guest/Cargo.lock")
 
 WORKFLOW_RUN_URL=""
 if [ -n "${GITHUB_SERVER_URL:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ] && [ -n "${GITHUB_RUN_ID:-}" ]; then
@@ -186,6 +195,9 @@ pub const RQUICKJS_REV: &str = "${RQUICKJS_REV}";
 /// Pinned \`quickjs-ng/quickjs\` git commit SHA.
 pub const QUICKJS_REV: &str = "${QUICKJS_REV}";
 
+/// Locked \`swc_ts_fast_strip\` version used for TypeScript stripping.
+pub const SWC_TS_FAST_STRIP_VERSION: &str = "${SWC_TS_FAST_STRIP_VERSION}";
+
 /// \`tessera-quickjs-wasm\` git commit SHA that produced this blob.
 pub const SOURCE_REV: &str = "${SOURCE_REV}";
 
@@ -199,7 +211,7 @@ EOF
 python3 - "$ROOT/PROVENANCE.json" \
     "$VERSION" "$ABI" "$SOURCE_REV" \
     "$RQUICKJS_REPO" "$RQUICKJS_REV" "$UPSTREAM_COUNT" "$LOCAL_COUNT" \
-    "$QUICKJS_REPO" "$QUICKJS_REV" \
+    "$QUICKJS_REPO" "$QUICKJS_REV" "$SWC_TS_FAST_STRIP_VERSION" \
     "$WASM_LEN" "$WASM_SHA256" "$WASM_GZ_LEN" "$WASM_GZ_SHA256" \
     "$RUSTC_VERSION" "$CLANG_VERSION" "$WORKFLOW_RUN_URL" <<'PY'
 import json, pathlib, sys
@@ -207,7 +219,7 @@ import json, pathlib, sys
 (
     out_path, version, abi, source_rev,
     rquickjs_repo, rquickjs_rev, upstream_count, local_count,
-    quickjs_repo, quickjs_rev,
+    quickjs_repo, quickjs_rev, swc_ts_fast_strip_version,
     wasm_len, wasm_sha256, wasm_gz_len, wasm_gz_sha256,
     rustc_version, clang_version, workflow_run_url,
 ) = sys.argv[1:]
@@ -224,6 +236,7 @@ doc = {
     "local_commit_offset": int(local_count),
     "quickjs_repo": quickjs_repo,
     "quickjs_rev": quickjs_rev,
+    "swc_ts_fast_strip_version": swc_ts_fast_strip_version,
     "target": "wasm32-unknown-unknown",
     "wasm_len": int(wasm_len),
     "wasm_sha256": wasm_sha256,
@@ -262,6 +275,7 @@ if [ -n "${GITHUB_OUTPUT:-}" ]; then
         echo "wasm_gz_sha256=${WASM_GZ_SHA256}"
         echo "rquickjs_rev=${RQUICKJS_REV}"
         echo "quickjs_rev=${QUICKJS_REV}"
+        echo "swc_ts_fast_strip_version=${SWC_TS_FAST_STRIP_VERSION}"
         echo "source_rev=${SOURCE_REV}"
     } >> "$GITHUB_OUTPUT"
 fi

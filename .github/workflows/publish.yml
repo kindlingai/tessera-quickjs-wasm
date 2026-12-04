@@ -91,6 +91,7 @@ jobs:
           VERSION: ${{ steps.build.outputs.version }}
           RQUICKJS_REV: ${{ steps.build.outputs.rquickjs_rev }}
           QUICKJS_REV: ${{ steps.build.outputs.quickjs_rev }}
+          SWC_TS_FAST_STRIP_VERSION: ${{ steps.build.outputs.swc_ts_fast_strip_version }}
           WASM_SHA256: ${{ steps.build.outputs.wasm_sha256 }}
           WASM_GZ_SHA256: ${{ steps.build.outputs.wasm_gz_sha256 }}
           SOURCE_REV: ${{ steps.build.outputs.source_rev }}
@@ -102,6 +103,7 @@ jobs:
           - crates.io: \`tessera-quickjs-wasm = "${VERSION}"\`
           - \`rquickjs\`: [\`${RQUICKJS_REV}\`](https://github.com/DelSkayn/rquickjs/commit/${RQUICKJS_REV})
           - \`quickjs\`: [\`${QUICKJS_REV}\`](https://github.com/quickjs-ng/quickjs/commit/${QUICKJS_REV})
+          - \`swc_ts_fast_strip\`: \`${SWC_TS_FAST_STRIP_VERSION}\`
           - \`quickjs.wasm\` SHA-256: \`${WASM_SHA256}\`
           - \`quickjs.wasm.gz\` SHA-256: \`${WASM_GZ_SHA256}\`
           - Source commit: \`${SOURCE_REV}\`
