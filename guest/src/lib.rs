@@ -2,6 +2,7 @@
 //!
 //! Host ABI. Strings are UTF-8 (ptr, len) in guest memory.
 //! - `buf_alloc(len) -> ptr`, `buf_free(ptr, len)`.
+//! - `register_module(name, source) -> 0`, `clear_modules()`.
 //! - `load(name, source, memory_limit) -> status`.
 //! - `call(function, context_json, desc, n) -> status`, where `desc` holds
 //!   `n` entries of `[name_ptr, name_len, data_ptr, floats]`. Edits are
@@ -15,11 +16,14 @@
 //! `env.tessera_reply(ptr)` copies its `{"ok": ..}` or `{"error": ..}` reply.
 
 use rquickjs::function::Rest;
+use rquickjs::loader::{ImportAttributes, Loader, Resolver};
+use rquickjs::module::Declared;
 use rquickjs::{
     ArrayBuffer, CatchResultExt, Coerced, Context, Ctx, Exception, Function, Module, Object,
     Persistent, Runtime, TypedArray, Value,
 };
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::Path;
 use std::slice;
@@ -68,6 +72,7 @@ thread_local! {
     static OUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     /// The last call's arrays, alive until the host has read them.
     static HELD: RefCell<Vec<Persistent<Object<'static>>>> = const { RefCell::new(Vec::new()) };
+    static MODULES: RefCell<BTreeMap<String, String>> = const { RefCell::new(BTreeMap::new()) };
 }
 
 fn text(ptr: u32, len: u32) -> String {
@@ -285,28 +290,104 @@ fn compile_jsx(name: &str, source: &str, ts: bool) -> Result<String, String> {
     })
 }
 
+fn prepare_source(name: &str, source: &str) -> Result<String, String> {
+    match lang_of(name) {
+        Lang::Js => Ok(source.to_owned()),
+        Lang::Ts => strip_ts(name, source),
+        Lang::Tsx => compile_jsx(name, source, true),
+        Lang::Jsx => compile_jsx(name, source, false),
+    }
+}
+
+fn normalize_path(path: &str) -> Option<String> {
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in path.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            other => parts.push(other),
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("/"))
+    }
+}
+
+fn resolve_spec(base: &str, spec: &str) -> Option<String> {
+    if spec.starts_with("./") || spec.starts_with("../") {
+        let dir = base.rsplit_once('/').map_or("", |(d, _)| d);
+        if dir.is_empty() {
+            normalize_path(spec)
+        } else {
+            normalize_path(&format!("{dir}/{spec}"))
+        }
+    } else {
+        normalize_path(spec)
+    }
+}
+
+fn lookup_module(candidate: &str) -> Option<String> {
+    MODULES.with(|m| {
+        let map = m.borrow();
+        if map.contains_key(candidate) {
+            return Some(candidate.to_owned());
+        }
+        for ext in [".js", ".ts", ".mjs", ".mts", ".jsx", ".tsx"] {
+            let with_ext = format!("{candidate}{ext}");
+            if map.contains_key(&with_ext) {
+                return Some(with_ext);
+            }
+        }
+        None
+    })
+}
+
+struct MapResolver;
+
+impl Resolver for MapResolver {
+    fn resolve<'js>(
+        &mut self,
+        _ctx: &Ctx<'js>,
+        base: &str,
+        name: &str,
+        _attributes: Option<ImportAttributes<'js>>,
+    ) -> rquickjs::Result<String> {
+        resolve_spec(base, name)
+            .and_then(|cand| lookup_module(&cand))
+            .ok_or_else(|| rquickjs::Error::new_resolving(base, name))
+    }
+}
+
+struct MapLoader;
+
+impl Loader for MapLoader {
+    fn load<'js>(
+        &mut self,
+        ctx: &Ctx<'js>,
+        name: &str,
+        _attributes: Option<ImportAttributes<'js>>,
+    ) -> rquickjs::Result<Module<'js, Declared>> {
+        let raw = MODULES
+            .with(|m| m.borrow().get(name).cloned())
+            .ok_or_else(|| rquickjs::Error::new_loading(name))?;
+        let prepared =
+            prepare_source(name, &raw).map_err(|err| Exception::throw_message(ctx, &err))?;
+        Module::declare(ctx.clone(), name, prepared)
+    }
+}
+
 fn open(name: &str, source: &str, limit: u32) -> Result<State, String> {
-    let transformed;
-    let source = match lang_of(name) {
-        Lang::Js => source,
-        Lang::Ts => {
-            transformed = strip_ts(name, source)?;
-            transformed.as_str()
-        }
-        Lang::Tsx => {
-            transformed = compile_jsx(name, source, true)?;
-            transformed.as_str()
-        }
-        Lang::Jsx => {
-            transformed = compile_jsx(name, source, false)?;
-            transformed.as_str()
-        }
-    };
+    let source = prepare_source(name, source)?;
     let runtime = Runtime::new().map_err(|e| e.to_string())?;
     runtime.set_memory_limit(limit as usize);
     // The frame address reads 0 in wasm, so QuickJS's own check misfires.
     // The stack sits first in memory: an overflow traps out of bounds.
     runtime.set_max_stack_size(0);
+    runtime.set_loader(MapResolver, MapLoader);
     let context = Context::full(&runtime).map_err(|e| e.to_string())?;
     let exports = context.with(|ctx| {
         let made = (|| {
@@ -330,6 +411,24 @@ fn open(name: &str, source: &str, limit: u32) -> Result<State, String> {
         exports,
         _runtime: runtime,
     })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn register_module(np: u32, nl: u32, sp: u32, sl: u32) -> u32 {
+    let raw_name = text(np, nl);
+    let Some(name) = normalize_path(&raw_name) else {
+        return failed("invalid module name");
+    };
+    let source = text(sp, sl);
+    MODULES.with(|m| {
+        m.borrow_mut().insert(name, source);
+    });
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn clear_modules() {
+    MODULES.with(|m| m.borrow_mut().clear());
 }
 
 #[unsafe(no_mangle)]
