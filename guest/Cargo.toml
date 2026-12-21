@@ -10,7 +10,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-rquickjs = { git = "https://github.com/DelSkayn/rquickjs", rev = "3c02ca7bfb2b90f6102b4544977234e4abc6cb6b" }
+rquickjs = { git = "https://github.com/DelSkayn/rquickjs", rev = "3c02ca7bfb2b90f6102b4544977234e4abc6cb6b", features = ["loader"] }
 swc_common = "28"
 swc_ecma_ast = { version = "31", default-features = false }
 swc_ecma_codegen = { version = "34", default-features = false }

@@ -379,4 +379,69 @@ export function view(props: Props) {
             })
         );
     }
+
+    #[test]
+    fn guest_loads_registered_modules() {
+        let wasm = gunzip_wasm();
+        let (mut store, inst, mem) = start_vm(&wasm, 64 << 20, 1 << 30);
+
+        let reg = inst
+            .get_typed_func::<(u32, u32, u32, u32), u32>(&store, "register_module")
+            .unwrap();
+        let clear = inst
+            .get_typed_func::<(), ()>(&store, "clear_modules")
+            .unwrap();
+        let load = inst
+            .get_typed_func::<(u32, u32, u32, u32, u32), u32>(&store, "load")
+            .unwrap();
+        let call = inst
+            .get_typed_func::<(u32, u32, u32, u32, u32, u32), u32>(&store, "call")
+            .unwrap();
+
+        let register = |store: &mut Store<HostData>, name: &str, src: &str| {
+            let (np, nl) = alloc_bytes(store, &inst, &mem, name.as_bytes());
+            let (sp, sl) = alloc_bytes(store, &inst, &mem, src.as_bytes());
+            assert_eq!(reg.call(store, (np, nl, sp, sl)).unwrap(), 0);
+        };
+
+        register(
+            &mut store,
+            "tessera/math",
+            "export function add(a, b) { return a + b; }",
+        );
+        register(
+            &mut store,
+            "shared/scale.ts",
+            "import { add } from 'tessera/math';
+export function bump(x: number): number { return add(x, 2) * 3; }",
+        );
+
+        let entry = r#"
+import { bump } from "../shared/scale";
+export function run(s) { return { out: bump(s.x) }; }
+"#;
+        let (np, nl) = alloc_bytes(&mut store, &inst, &mem, b"app/main.js");
+        let (sp, sl) = alloc_bytes(&mut store, &inst, &mem, entry.as_bytes());
+        assert_eq!(
+            load.call(&mut store, (np, nl, sp, sl, 32 << 20)).unwrap(),
+            0,
+            "load failed: {}",
+            read_out(&mut store, &inst, &mem)
+        );
+
+        let (fp, fl) = alloc_bytes(&mut store, &inst, &mem, b"run");
+        let (cp, cl) = alloc_bytes(&mut store, &inst, &mem, br#"{"x":4}"#);
+        assert_eq!(call.call(&mut store, (fp, fl, cp, cl, 0, 0)).unwrap(), 0);
+        let out: Value = serde_json::from_str(&read_out(&mut store, &inst, &mem)).unwrap();
+        assert_eq!(out, json!({ "out": 18 }));
+
+        clear.call(&mut store, ()).unwrap();
+        let (np2, nl2) = alloc_bytes(&mut store, &inst, &mem, b"app/main.js");
+        let (sp2, sl2) = alloc_bytes(&mut store, &inst, &mem, entry.as_bytes());
+        assert_eq!(
+            load.call(&mut store, (np2, nl2, sp2, sl2, 32 << 20))
+                .unwrap(),
+            1
+        );
+    }
 }
